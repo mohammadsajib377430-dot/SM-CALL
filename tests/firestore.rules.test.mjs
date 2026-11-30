@@ -165,6 +165,15 @@ test("only the owner can read a private phone-number document", async () => {
   await assertFails(getDocs(collection(bob, "privateUsers")));
 });
 
+test("a group with the minimum two members including its creator can be created", async () => {
+  const alice = userDb("alice");
+
+  await assertSucceeds(setDoc(
+    doc(alice, "chats", "group-2"),
+    chatData(["alice", "bob"])
+  ));
+});
+
 test("a group with 20 members including its creator can be created", async () => {
   const alice = userDb("alice");
   const members = ["alice", ...Array.from({ length: 19 }, (_, i) => `member-${i + 1}`)];
