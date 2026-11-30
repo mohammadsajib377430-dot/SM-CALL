@@ -24,6 +24,7 @@ import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseAuthException
 import com.google.firebase.auth.FirebaseUser
+import com.google.android.gms.tasks.Tasks
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
@@ -38,6 +39,7 @@ class MainActivity : Activity() {
     private lateinit var nameInput: EditText
     private lateinit var statusText: TextView
     private var messageListener: ListenerRegistration? = null
+    private var chatListListener: ListenerRegistration? = null
     private var incomingCallListener: ListenerRegistration? = null
     private val handledIncomingCalls = mutableSetOf<String>()
     private val phoneAuthRequestCode = 4201
@@ -121,6 +123,7 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         incomingCallListener?.remove()
+        chatListListener?.remove()
         messageListener?.remove()
         super.onDestroy()
     }
@@ -351,29 +354,158 @@ class MainActivity : Activity() {
     }
 
 
+    private fun groupText(key: String): String {
+        val values = when (language) {
+            "en" -> mapOf(
+                "chatsTitle" to "Chats",
+                "chatIntro" to "Share your User ID with friends, or start a personal or group chat.",
+                "copyId" to "Copy my User ID",
+                "friendUid" to "Friend's User ID",
+                "startPersonal" to "Start personal chat",
+                "groupHeading" to "Create a group",
+                "groupName" to "Group name (up to 80 characters)",
+                "groupMembers" to "Invitee User IDs, separated by commas or new lines",
+                "createGroup" to "Create group chat",
+                "groupNameRequired" to "Enter a group name (1–80 characters).",
+                "groupMemberLimit" to "A group must contain 2–20 members, including you.",
+                "validatingMembers" to "Checking invited User IDs…",
+                "missingMember" to "This User ID was not found: ",
+                "groupCreated" to "Group chat created.",
+                "groupCreateFailed" to "Could not create group: ",
+                "previousChats" to "Your chats",
+                "noChats" to "You have no chats yet.",
+                "groupChat" to "Group chat",
+                "personalChat" to "Personal chat",
+                "you" to "You",
+                "member" to "Member",
+                "backToChats" to "Back to chats",
+                "copySuccess" to "User ID copied."
+            )
+            "ar" -> mapOf(
+                "chatsTitle" to "المحادثات",
+                "chatIntro" to "شارك معرّفك مع الأصدقاء أو ابدأ محادثة فردية أو جماعية.",
+                "copyId" to "نسخ معرّف المستخدم",
+                "friendUid" to "معرّف المستخدم للصديق",
+                "startPersonal" to "بدء محادثة فردية",
+                "groupHeading" to "إنشاء مجموعة",
+                "groupName" to "اسم المجموعة (حتى 80 حرفًا)",
+                "groupMembers" to "معرّفات المدعوين، مفصولة بفواصل أو أسطر",
+                "createGroup" to "إنشاء محادثة جماعية",
+                "groupNameRequired" to "أدخل اسمًا للمجموعة من 1 إلى 80 حرفًا.",
+                "groupMemberLimit" to "يجب أن تضم المجموعة من 2 إلى 20 عضوًا بمن فيهم أنت.",
+                "validatingMembers" to "جارٍ التحقق من معرّفات المدعوين…",
+                "missingMember" to "لم يتم العثور على معرّف المستخدم: ",
+                "groupCreated" to "تم إنشاء المحادثة الجماعية.",
+                "groupCreateFailed" to "تعذر إنشاء المجموعة: ",
+                "previousChats" to "محادثاتك",
+                "noChats" to "لا توجد محادثات بعد.",
+                "groupChat" to "محادثة جماعية",
+                "personalChat" to "محادثة فردية",
+                "you" to "أنت",
+                "member" to "عضو",
+                "backToChats" to "العودة إلى المحادثات",
+                "copySuccess" to "تم نسخ معرّف المستخدم."
+            )
+            "hi" -> mapOf(
+                "chatsTitle" to "चैट",
+                "chatIntro" to "अपनी User ID दोस्तों को भेजें या निजी अथवा ग्रुप चैट शुरू करें।",
+                "copyId" to "मेरी User ID कॉपी करें",
+                "friendUid" to "मित्र की User ID",
+                "startPersonal" to "निजी चैट शुरू करें",
+                "groupHeading" to "ग्रुप बनाएँ",
+                "groupName" to "ग्रुप का नाम (अधिकतम 80 अक्षर)",
+                "groupMembers" to "आमंत्रित User ID कोमा या नई लाइन से अलग करें",
+                "createGroup" to "ग्रुप चैट बनाएँ",
+                "groupNameRequired" to "1–80 अक्षरों का ग्रुप नाम लिखें।",
+                "groupMemberLimit" to "ग्रुप में आपके सहित 2–20 सदस्य होने चाहिए।",
+                "validatingMembers" to "आमंत्रित User ID जाँची जा रही हैं…",
+                "missingMember" to "यह User ID नहीं मिली: ",
+                "groupCreated" to "ग्रुप चैट बन गई।",
+                "groupCreateFailed" to "ग्रुप नहीं बन सका: ",
+                "previousChats" to "आपकी चैट",
+                "noChats" to "अभी कोई चैट नहीं है।",
+                "groupChat" to "ग्रुप चैट",
+                "personalChat" to "निजी चैट",
+                "you" to "आप",
+                "member" to "सदस्य",
+                "backToChats" to "चैट पर वापस जाएँ",
+                "copySuccess" to "User ID कॉपी हो गई।"
+            )
+            else -> mapOf(
+                "chatsTitle" to "চ্যাট",
+                "chatIntro" to "আপনার User ID বন্ধুকে পাঠান, অথবা ব্যক্তিগত ও গ্রুপ চ্যাট শুরু করুন।",
+                "copyId" to "আমার User ID কপি করুন",
+                "friendUid" to "বন্ধুর User ID লিখুন",
+                "startPersonal" to "ব্যক্তিগত চ্যাট শুরু করুন",
+                "groupHeading" to "নতুন গ্রুপ তৈরি করুন",
+                "groupName" to "গ্রুপের নাম (সর্বোচ্চ ৮০ অক্ষর)",
+                "groupMembers" to "বন্ধুদের User ID কমা বা নতুন লাইন দিয়ে আলাদা করুন",
+                "createGroup" to "গ্রুপ চ্যাট তৈরি করুন",
+                "groupNameRequired" to "১–৮০ অক্ষরের একটি গ্রুপের নাম লিখুন।",
+                "groupMemberLimit" to "আপনিসহ গ্রুপে ২–২০ জন সদস্য থাকতে হবে।",
+                "validatingMembers" to "আমন্ত্রিত User ID যাচাই হচ্ছে…",
+                "missingMember" to "এই User ID পাওয়া যায়নি: ",
+                "groupCreated" to "গ্রুপ চ্যাট তৈরি হয়েছে।",
+                "groupCreateFailed" to "গ্রুপ তৈরি হয়নি: ",
+                "previousChats" to "আপনার আগের চ্যাট",
+                "noChats" to "এখনো কোনো চ্যাট নেই।",
+                "groupChat" to "গ্রুপ চ্যাট",
+                "personalChat" to "ব্যক্তিগত চ্যাট",
+                "you" to "আপনি",
+                "member" to "সদস্য",
+                "backToChats" to "চ্যাট তালিকায় ফিরুন",
+                "copySuccess" to "User ID কপি হয়েছে।"
+            )
+        }
+        return values[key] ?: key
+    }
+
     private fun openChats(user: FirebaseUser) {
         messageListener?.remove()
-        val page = baseScreen(); addBrand(page)
-        addText(page, "চ্যাট", 27f, true); addSpace(page, 8)
-        addText(page, "আপনার User ID বন্ধুকে পাঠান। বন্ধুর User ID দিয়ে নতুন ব্যক্তিগত চ্যাট শুরু করুন।", 14f)
+        chatListListener?.remove()
+        val page = baseScreen()
+        addBrand(page)
+        addText(page, groupText("chatsTitle"), 27f, true)
+        addSpace(page, 8)
+        addText(page, groupText("chatIntro"), 14f)
         addSpace(page, 8)
         addText(page, user.uid, 12f)
-        addButton(page, "আমার User ID কপি করুন", true) {
+        addButton(page, groupText("copyId"), true) {
             val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             clipboard.setPrimaryClip(ClipData.newPlainText("SM CALL User ID", user.uid))
-            Toast.makeText(this, "User ID কপি হয়েছে।", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, groupText("copySuccess"), Toast.LENGTH_SHORT).show()
         }
+
         addSpace(page, 14)
-        val friendId = addInput(page, "বন্ধুর User ID লিখুন", InputType.TYPE_CLASS_TEXT)
-        addButton(page, "নতুন চ্যাট শুরু করুন") {
+        val friendId = addInput(page, groupText("friendUid"), InputType.TYPE_CLASS_TEXT)
+        addButton(page, groupText("startPersonal")) {
             val id = friendId.text.toString().trim()
             if (id.isBlank() || id == user.uid) {
-                Toast.makeText(this, "অন্য ব্যবহারকারীর সঠিক User ID দিন।", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, groupText("missingMember") + id, Toast.LENGTH_LONG).show()
             } else openPersonalChat(user, id)
         }
+
         addSpace(page, 18)
-        addText(page, "আগের চ্যাট", 19f, true)
-        FirebaseFirestore.getInstance().collection("chats")
+        addText(page, groupText("groupHeading"), 19f, true)
+        val groupName = addInput(page, groupText("groupName"), InputType.TYPE_CLASS_TEXT)
+        val invitedIds = addInput(
+            page,
+            groupText("groupMembers"),
+            InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+        ).apply {
+            setSingleLine(false)
+            minLines = 3
+            gravity = if (language == "ar") Gravity.RIGHT or Gravity.TOP else Gravity.LEFT or Gravity.TOP
+        }
+        addButton(page, groupText("createGroup")) {
+            createGroupChat(user, groupName.text.toString(), invitedIds.text.toString())
+        }
+
+        addSpace(page, 18)
+        addText(page, groupText("previousChats"), 19f, true)
+        val chatList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        page.addView(chatList, LinearLayout.LayoutParams(-1, -2))
+        chatListListener = FirebaseFirestore.getInstance().collection("chats")
             .whereArrayContains("members", user.uid)
             .addSnapshotListener(this) { snapshot, error ->
                 if (error != null) {
@@ -381,18 +513,83 @@ class MainActivity : Activity() {
                     return@addSnapshotListener
                 }
                 if (snapshot == null) return@addSnapshotListener
+                chatList.removeAllViews()
+                if (snapshot.isEmpty) addText(chatList, groupText("noChats"), 14f)
                 snapshot.documents.forEach { chat ->
                     val members = chat.get("members") as? List<*> ?: return@forEach
-                    val otherUid = members.filterIsInstance<String>().firstOrNull { it != user.uid } ?: return@forEach
-                    FirebaseFirestore.getInstance().collection("users").document(otherUid).get()
-                        .addOnSuccessListener { profile ->
-                            val title = profile.getString("name")?.takeIf { it.isNotBlank() } ?: otherUid.take(10)
-                            addButton(page, title) { openChatMessages(user, chat.id, title) }
+                    if (user.uid !in members.filterIsInstance<String>()) return@forEach
+                    val type = chat.getString("type")
+                    if (type == "group") {
+                        val title = chat.getString("name")?.takeIf { it.isNotBlank() } ?: groupText("groupChat")
+                        addButton(chatList, "👥 $title") {
+                            openChatMessages(user, chat.id, title, isGroup = true)
                         }
+                    } else {
+                        val otherUid = members.filterIsInstance<String>().firstOrNull { it != user.uid }
+                            ?: return@forEach
+                        FirebaseFirestore.getInstance().collection("users").document(otherUid).get()
+                            .addOnSuccessListener { profile ->
+                                if (chatList.parent == null) return@addOnSuccessListener
+                                val title = profile.getString("name")?.takeIf { it.isNotBlank() } ?: otherUid.take(10)
+                                addButton(chatList, title) { openChatMessages(user, chat.id, title) }
+                            }
+                    }
                 }
             }
         addSpace(page, 12)
-        addButton(page, "হোমে ফিরে যান", true) { renderHome(user) }
+        addButton(page, groupText("backToChats").replace("Back to chats", "Home"), true) { renderHome(user) }
+    }
+
+    private fun createGroupChat(user: FirebaseUser, rawName: String, rawInvitees: String) {
+        val name = rawName.trim()
+        if (!GroupChatPolicy.isValidGroupName(name)) {
+            Toast.makeText(this, groupText("groupNameRequired"), Toast.LENGTH_LONG).show()
+            return
+        }
+        val members = GroupChatPolicy.members(user.uid, rawInvitees)
+        if (!GroupChatPolicy.isValidMemberCount(members.size)) {
+            Toast.makeText(this, groupText("groupMemberLimit"), Toast.LENGTH_LONG).show()
+            return
+        }
+        val invitees = members.filter { it != user.uid }
+        Toast.makeText(this, groupText("validatingMembers"), Toast.LENGTH_SHORT).show()
+        val db = FirebaseFirestore.getInstance()
+        val checks = invitees.map { db.collection("users").document(it).get() }
+        Tasks.whenAll(checks).addOnSuccessListener {
+            val missingIndex = checks.indices.firstOrNull { index -> !checks[index].result.exists() }
+            if (missingIndex != null) {
+                Toast.makeText(
+                    this,
+                    groupText("missingMember") + invitees[missingIndex].take(12),
+                    Toast.LENGTH_LONG
+                ).show()
+                return@addOnSuccessListener
+            }
+            val group = hashMapOf<String, Any>(
+                "name" to name,
+                "members" to members,
+                "type" to "group",
+                "createdAt" to FieldValue.serverTimestamp()
+            )
+            db.collection("chats").add(group)
+                .addOnSuccessListener { reference ->
+                    Toast.makeText(this, groupText("groupCreated"), Toast.LENGTH_SHORT).show()
+                    openChatMessages(user, reference.id, name, isGroup = true)
+                }
+                .addOnFailureListener { error ->
+                    Toast.makeText(
+                        this,
+                        groupText("groupCreateFailed") + (error.localizedMessage ?: ""),
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+        }.addOnFailureListener { error ->
+            Toast.makeText(
+                this,
+                groupText("groupCreateFailed") + (error.localizedMessage ?: ""),
+                Toast.LENGTH_LONG
+            ).show()
+        }
     }
 
     private fun openPersonalChat(user: FirebaseUser, friendUid: String) {
@@ -429,19 +626,23 @@ class MainActivity : Activity() {
             }
     }
 
-    private fun openChatMessages(user: FirebaseUser, chatId: String, title: String) {
+    private fun openChatMessages(user: FirebaseUser, chatId: String, title: String, isGroup: Boolean = false) {
+        chatListListener?.remove()
+        chatListListener = null
         messageListener?.remove()
-        renderChatMessages(user, chatId, title)
+        renderChatMessages(user, chatId, title, isGroup)
     }
 
-    private fun renderChatMessages(user: FirebaseUser, chatId: String, title: String) {
+    private fun renderChatMessages(user: FirebaseUser, chatId: String, title: String, isGroup: Boolean) {
         val page = baseScreen(); addBrand(page)
         addText(page, title, 23f, true); addSpace(page, 6)
-        addText(page, "ব্যক্তিগত চ্যাট", 13f)
-        val peerUid = chatId.split("_").firstOrNull { it != user.uid }
-        if (peerUid != null) {
-            addButton(page, "অডিও কল শুরু করুন") { startOutgoingCall(user, peerUid, "audio") }
-            addButton(page, "ভিডিও কল শুরু করুন", true) { startOutgoingCall(user, peerUid, "video") }
+        addText(page, groupText(if (isGroup) "groupChat" else "personalChat"), 13f)
+        if (!isGroup) {
+            val peerUid = chatId.split("_").firstOrNull { it != user.uid }
+            if (peerUid != null) {
+                addButton(page, "অডিও কল শুরু করুন") { startOutgoingCall(user, peerUid, "audio") }
+                addButton(page, "ভিডিও কল শুরু করুন", true) { startOutgoingCall(user, peerUid, "video") }
+            }
         }
         val messagesBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val messageScroll = ScrollView(this).apply {
@@ -468,7 +669,7 @@ class MainActivity : Activity() {
                     }
             }
         }
-        addButton(page, "চ্যাট তালিকায় ফিরুন", true) { messageListener?.remove(); openChats(user) }
+        addButton(page, groupText("backToChats"), true) { messageListener?.remove(); openChats(user) }
         messageListener = FirebaseFirestore.getInstance().collection("chats").document(chatId)
             .collection("messages").orderBy("createdAt", Query.Direction.ASCENDING)
             .addSnapshotListener(this) { snapshot, error ->
@@ -481,7 +682,12 @@ class MainActivity : Activity() {
                     val sender = doc.getString("sender").orEmpty()
                     val body = doc.getString("text").orEmpty()
                     val line = TextView(this).apply {
-                        text = (if (sender == user.uid) "আপনি: " else "$title: ") + body
+                        val senderLabel = when {
+                            sender == user.uid -> groupText("you")
+                            isGroup -> "${groupText("member")} ${sender.take(8)}"
+                            else -> title
+                        }
+                        text = "$senderLabel: $body"
                         textSize = 15f
                         setTextColor(Color.WHITE)
                         setPadding(dp(12), dp(10), dp(12), dp(10))
