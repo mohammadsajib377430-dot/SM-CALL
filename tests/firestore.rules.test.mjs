@@ -184,6 +184,15 @@ test("a group with 20 members including its creator can be created", async () =>
   ));
 });
 
+test("a group with only its creator is rejected", async () => {
+  const alice = userDb("alice");
+
+  await assertFails(setDoc(
+    doc(alice, "chats", "group-1"),
+    chatData(["alice"])
+  ));
+});
+
 test("a group with 21 members is rejected", async () => {
   const alice = userDb("alice");
   const members = ["alice", ...Array.from({ length: 20 }, (_, i) => `member-${i + 1}`)];
