@@ -340,6 +340,9 @@ class MainActivity : Activity() {
     }
 
     private fun renderHome(user: FirebaseUser) {
+        chatListListener?.remove()
+        chatListListener = null
+        messageListener?.remove()
         val copy = labels()
         val page = baseScreen(); addBrand(page)
         addText(page, copy.home, 27f, true); addSpace(page, 8)
@@ -379,7 +382,9 @@ class MainActivity : Activity() {
                 "you" to "You",
                 "member" to "Member",
                 "backToChats" to "Back to chats",
-                "copySuccess" to "User ID copied."
+                "copySuccess" to "User ID copied.",
+                "invalidFriendUid" to "Enter another valid User ID.",
+                "home" to "Home"
             )
             "ar" -> mapOf(
                 "chatsTitle" to "المحادثات",
@@ -404,7 +409,9 @@ class MainActivity : Activity() {
                 "you" to "أنت",
                 "member" to "عضو",
                 "backToChats" to "العودة إلى المحادثات",
-                "copySuccess" to "تم نسخ معرّف المستخدم."
+                "copySuccess" to "تم نسخ معرّف المستخدم.",
+                "invalidFriendUid" to "أدخل معرّف مستخدم آخر صحيحًا.",
+                "home" to "الرئيسية"
             )
             "hi" -> mapOf(
                 "chatsTitle" to "चैट",
@@ -429,7 +436,9 @@ class MainActivity : Activity() {
                 "you" to "आप",
                 "member" to "सदस्य",
                 "backToChats" to "चैट पर वापस जाएँ",
-                "copySuccess" to "User ID कॉपी हो गई।"
+                "copySuccess" to "User ID कॉपी हो गई।",
+                "invalidFriendUid" to "किसी अन्य सही User ID को लिखें।",
+                "home" to "होम"
             )
             else -> mapOf(
                 "chatsTitle" to "চ্যাট",
@@ -454,7 +463,9 @@ class MainActivity : Activity() {
                 "you" to "আপনি",
                 "member" to "সদস্য",
                 "backToChats" to "চ্যাট তালিকায় ফিরুন",
-                "copySuccess" to "User ID কপি হয়েছে।"
+                "copySuccess" to "User ID কপি হয়েছে।",
+                "invalidFriendUid" to "অন্য ব্যবহারকারীর সঠিক User ID দিন।",
+                "home" to "হোম"
             )
         }
         return values[key] ?: key
@@ -481,7 +492,7 @@ class MainActivity : Activity() {
         addButton(page, groupText("startPersonal")) {
             val id = friendId.text.toString().trim()
             if (id.isBlank() || id == user.uid) {
-                Toast.makeText(this, groupText("missingMember") + id, Toast.LENGTH_LONG).show()
+                Toast.makeText(this, groupText("invalidFriendUid"), Toast.LENGTH_LONG).show()
             } else openPersonalChat(user, id)
         }
 
@@ -496,6 +507,7 @@ class MainActivity : Activity() {
             setSingleLine(false)
             minLines = 3
             gravity = if (language == "ar") Gravity.RIGHT or Gravity.TOP else Gravity.LEFT or Gravity.TOP
+            layoutParams = layoutParams.apply { height = dp(96) }
         }
         addButton(page, groupText("createGroup")) {
             createGroupChat(user, groupName.text.toString(), invitedIds.text.toString())
@@ -537,7 +549,7 @@ class MainActivity : Activity() {
                 }
             }
         addSpace(page, 12)
-        addButton(page, groupText("backToChats").replace("Back to chats", "Home"), true) { renderHome(user) }
+        addButton(page, groupText("home"), true) { renderHome(user) }
     }
 
     private fun createGroupChat(user: FirebaseUser, rawName: String, rawInvitees: String) {
