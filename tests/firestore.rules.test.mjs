@@ -16,7 +16,8 @@ import {
   serverTimestamp,
   setDoc,
   updateDoc,
-  where
+  where,
+  writeBatch
 } from "firebase/firestore";
 
 const projectId = "demo-sm-call";
@@ -66,6 +67,43 @@ function chatData(members, type = "group", name = "Test group") {
   };
   if (type === "group") data.name = name;
   return data;
+}
+
+async function seedPublicProfiles(uids) {
+  await testEnv.withSecurityRulesDisabled(async context => {
+    const db = context.firestore();
+    for (const uid of uids) {
+      await setDoc(doc(db, "users", uid), {
+        uid,
+        name: uid,
+        emailVerified: true,
+        updatedAt: serverTimestamp()
+      });
+    }
+  });
+}
+
+async function createGroup(db, creatorUid, chatId, invitees, name = "Test group") {
+  const batch = writeBatch(db);
+  batch.set(doc(db, "chats", chatId), {
+    name,
+    members: [creatorUid],
+    type: "group",
+    createdBy: creatorUid,
+    invitedUids: invitees,
+    createdAt: serverTimestamp()
+  });
+  for (const inviteeUid of invitees) {
+    batch.set(doc(db, "groupInvitations", inviteeUid, "items", chatId), {
+      chatId,
+      groupName: name,
+      inviterUid: creatorUid,
+      inviteeUid,
+      status: "pending",
+      createdAt: serverTimestamp()
+    });
+  }
+  await batch.commit();
 }
 
 test("an unverified account cannot access Firestore", async () => {
@@ -165,42 +203,45 @@ test("only the owner can read a private phone-number document", async () => {
   await assertFails(getDocs(collection(bob, "privateUsers")));
 });
 
-test("a group with the minimum two members including its creator can be created", async () => {
+test("a new group starts with its creator and creates a private pending invitation", async () => {
   const alice = userDb("alice");
+  await seedPublicProfiles(["bob"]);
 
-  await assertSucceeds(setDoc(
-    doc(alice, "chats", "group-2"),
-    chatData(["alice", "bob"])
-  ));
+  await assertSucceeds(createGroup(alice, "alice", "group-2", ["bob"]));
+  await assertSucceeds(getDoc(doc(alice, "chats", "group-2")));
+  await assertSucceeds(getDoc(doc(userDb("bob"), "groupInvitations", "bob", "items", "group-2")));
+  await assertFails(getDoc(doc(userDb("bob"), "chats", "group-2")));
 });
 
-test("a group with 20 members including its creator can be created", async () => {
+test("a group with 20 total members can be invited in one atomic batch", async () => {
   const alice = userDb("alice");
-  const members = ["alice", ...Array.from({ length: 19 }, (_, i) => `member-${i + 1}`)];
+  const invitees = Array.from({ length: 19 }, (_, i) => `member-${i + 1}`);
+  await seedPublicProfiles(invitees);
 
-  await assertSucceeds(setDoc(
-    doc(alice, "chats", "group-20"),
-    chatData(members)
-  ));
+  await assertSucceeds(createGroup(alice, "alice", "group-20", invitees));
+  const group = await getDoc(doc(alice, "chats", "group-20"));
+  assert.deepEqual(group.data().members, ["alice"]);
+  assert.equal(group.data().invitedUids.length, 19);
 });
 
-test("a group with only its creator is rejected", async () => {
+test("a group with no invitees is rejected", async () => {
   const alice = userDb("alice");
-
-  await assertFails(setDoc(
-    doc(alice, "chats", "group-1"),
-    chatData(["alice"])
-  ));
+  await assertFails(setDoc(doc(alice, "chats", "group-1"), {
+    name: "Empty group",
+    members: ["alice"],
+    type: "group",
+    createdBy: "alice",
+    invitedUids: [],
+    createdAt: serverTimestamp()
+  }));
 });
 
-test("a group with 21 members is rejected", async () => {
+test("a group with 20 invitees (21 total people) is rejected", async () => {
   const alice = userDb("alice");
-  const members = ["alice", ...Array.from({ length: 20 }, (_, i) => `member-${i + 1}`)];
+  const invitees = Array.from({ length: 20 }, (_, i) => `member-${i + 1}`);
+  await seedPublicProfiles(invitees);
 
-  await assertFails(setDoc(
-    doc(alice, "chats", "group-21"),
-    chatData(members)
-  ));
+  await assertFails(createGroup(alice, "alice", "group-21", invitees));
 });
 
 test("a user cannot create a chat that does not include themselves", async () => {
@@ -212,38 +253,34 @@ test("a user cannot create a chat that does not include themselves", async () =>
   ));
 });
 
-test("a group member can send a message but a non-member cannot", async () => {
+test("only accepted group members can read or send group messages", async () => {
   const alice = userDb("alice");
+  const bob = userDb("bob");
   const mallory = userDb("mallory");
+  await seedPublicProfiles(["bob"]);
+  await assertSucceeds(createGroup(alice, "alice", "members-only", ["bob"]));
 
-  await assertSucceeds(setDoc(
-    doc(alice, "chats", "members-only"),
-    chatData(["alice", "bob"])
-  ));
-
-  const messages = collection(alice, "chats", "members-only", "messages");
-  await assertSucceeds(addDoc(messages, {
+  await assertSucceeds(addDoc(collection(alice, "chats", "members-only", "messages"), {
     sender: "alice",
     text: "Hello",
     createdAt: serverTimestamp()
   }));
-
-  await assertFails(addDoc(
-    collection(mallory, "chats", "members-only", "messages"),
-    {
-      sender: "mallory",
-      text: "I should not be here",
-      createdAt: serverTimestamp()
-    }
-  ));
+  await assertFails(addDoc(collection(bob, "chats", "members-only", "messages"), {
+    sender: "bob",
+    text: "I have not accepted yet",
+    createdAt: serverTimestamp()
+  }));
+  await assertFails(addDoc(collection(mallory, "chats", "members-only", "messages"), {
+    sender: "mallory",
+    text: "I am not invited",
+    createdAt: serverTimestamp()
+  }));
 });
 
 test("a member query is allowed and a broad chat-list query is rejected", async () => {
   const alice = userDb("alice");
-  await assertSucceeds(setDoc(
-    doc(alice, "chats", "query-test"),
-    chatData(["alice", "bob"])
-  ));
+  await seedPublicProfiles(["bob"]);
+  await assertSucceeds(createGroup(alice, "alice", "query-test", ["bob"]));
 
   await assertSucceeds(getDocs(query(
     collection(alice, "chats"),
@@ -252,11 +289,12 @@ test("a member query is allowed and a broad chat-list query is rejected", async 
   await assertFails(getDocs(collection(alice, "chats")));
 });
 
-test("chat membership and existing message content cannot be edited", async () => {
+test("group membership cannot be changed without the invitee acceptance batch", async () => {
   const alice = userDb("alice");
-  const chatRef = doc(alice, "chats", "immutable-chat");
+  await seedPublicProfiles(["bob"]);
+  await assertSucceeds(createGroup(alice, "alice", "immutable-chat", ["bob"]));
 
-  await assertSucceeds(setDoc(chatRef, chatData(["alice", "bob"])));
+  const chatRef = doc(alice, "chats", "immutable-chat");
   await assertFails(updateDoc(chatRef, { members: ["alice", "mallory"] }));
 
   const messageRef = doc(alice, "chats", "immutable-chat", "messages", "message-1");
@@ -268,6 +306,94 @@ test("chat membership and existing message content cannot be edited", async () =
   await assertFails(updateDoc(messageRef, { text: "Edited" }));
 });
 
+test("the invited user can accept and join atomically", async () => {
+  const alice = userDb("alice");
+  const bob = userDb("bob");
+  await seedPublicProfiles(["bob"]);
+  await assertSucceeds(createGroup(alice, "alice", "accept-group", ["bob"]));
+
+  const batch = writeBatch(bob);
+  batch.update(
+    doc(bob, "groupInvitations", "bob", "items", "accept-group"),
+    { status: "accepted", respondedAt: serverTimestamp() }
+  );
+  batch.update(
+    doc(bob, "chats", "accept-group"),
+    { members: ["alice", "bob"] }
+  );
+  await assertSucceeds(batch.commit());
+
+  await assertSucceeds(getDoc(doc(bob, "chats", "accept-group")));
+  await assertSucceeds(addDoc(collection(bob, "chats", "accept-group", "messages"), {
+    sender: "bob",
+    text: "I accepted the invitation",
+    createdAt: serverTimestamp()
+  }));
+});
+
+test("only the addressed invitee can read, list, or respond to an invitation", async () => {
+  const alice = userDb("alice");
+  const mallory = userDb("mallory");
+  const bob = userDb("bob");
+  await seedPublicProfiles(["bob"]);
+  await assertSucceeds(createGroup(alice, "alice", "private-invite", ["bob"]));
+
+  await assertSucceeds(getDocs(collection(bob, "groupInvitations", "bob", "items")));
+  await assertFails(getDoc(doc(mallory, "groupInvitations", "bob", "items", "private-invite")));
+  await assertFails(getDocs(collection(mallory, "groupInvitations", "bob", "items")));
+  await assertFails(updateDoc(
+    doc(mallory, "groupInvitations", "bob", "items", "private-invite"),
+    { status: "accepted", respondedAt: serverTimestamp() }
+  ));
+});
+
+test("an inviter cannot forge acceptance or directly add an invitee", async () => {
+  const alice = userDb("alice");
+  await seedPublicProfiles(["bob"]);
+
+  const forged = writeBatch(alice);
+  forged.set(doc(alice, "chats", "forged-group"), {
+    name: "Forged",
+    members: ["alice"],
+    type: "group",
+    createdBy: "alice",
+    invitedUids: ["bob"],
+    createdAt: serverTimestamp()
+  });
+  forged.set(doc(alice, "groupInvitations", "bob", "items", "forged-group"), {
+    chatId: "forged-group",
+    groupName: "Forged",
+    inviterUid: "alice",
+    inviteeUid: "bob",
+    status: "accepted",
+    createdAt: serverTimestamp()
+  });
+  await assertFails(forged.commit());
+
+  await assertSucceeds(createGroup(alice, "alice", "direct-add", ["bob"]));
+  await assertFails(updateDoc(doc(alice, "chats", "direct-add"), {
+    members: ["alice", "bob"]
+  }));
+});
+
+test("a missing public profile cannot receive a group invitation", async () => {
+  const alice = userDb("alice");
+  await assertFails(createGroup(alice, "alice", "missing-profile", ["not-registered"]));
+});
+
+test("declining an invitation never grants chat or message access", async () => {
+  const alice = userDb("alice");
+  const bob = userDb("bob");
+  await seedPublicProfiles(["bob"]);
+  await assertSucceeds(createGroup(alice, "alice", "declined-group", ["bob"]));
+
+  await assertSucceeds(updateDoc(
+    doc(bob, "groupInvitations", "bob", "items", "declined-group"),
+    { status: "declined", respondedAt: serverTimestamp() }
+  ));
+  await assertFails(getDoc(doc(bob, "chats", "declined-group")));
+  await assertFails(getDocs(collection(bob, "chats", "declined-group", "messages")));
+});
 
 test("public profile documents cannot store email addresses", async () => {
   const alice = userDb("alice");
