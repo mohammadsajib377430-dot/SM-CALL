@@ -498,3 +498,57 @@ test("the last call-room participant can end the room but cannot alter host or c
     updatedAt: serverTimestamp()
   }));
 });
+
+
+test("an accepted invitation cannot be accepted a second time", async () => {
+  const alice = userDb("alice");
+  const bob = userDb("bob");
+  await seedPublicProfiles(["bob"]);
+  await assertSucceeds(createGroup(alice, "alice", "single-use-invite", ["bob"]));
+
+  const invitationRef = doc(bob, "groupInvitations", "bob", "items", "single-use-invite");
+  const chatRef = doc(bob, "chats", "single-use-invite");
+
+  const firstAcceptance = writeBatch(bob);
+  firstAcceptance.update(invitationRef, {
+    status: "accepted",
+    respondedAt: serverTimestamp()
+  });
+  firstAcceptance.update(chatRef, {
+    members: ["alice", "bob"]
+  });
+  await assertSucceeds(firstAcceptance.commit());
+
+  const secondAcceptance = writeBatch(bob);
+  secondAcceptance.update(invitationRef, {
+    status: "accepted",
+    respondedAt: serverTimestamp()
+  });
+  secondAcceptance.update(chatRef, {
+    members: ["alice", "bob", "bob"]
+  });
+  await assertFails(secondAcceptance.commit());
+});
+
+test("a declined invitation cannot later be accepted", async () => {
+  const alice = userDb("alice");
+  const bob = userDb("bob");
+  await seedPublicProfiles(["bob"]);
+  await assertSucceeds(createGroup(alice, "alice", "decline-is-final", ["bob"]));
+
+  const invitationRef = doc(bob, "groupInvitations", "bob", "items", "decline-is-final");
+  await assertSucceeds(updateDoc(invitationRef, {
+    status: "declined",
+    respondedAt: serverTimestamp()
+  }));
+
+  const attemptedAcceptance = writeBatch(bob);
+  attemptedAcceptance.update(invitationRef, {
+    status: "accepted",
+    respondedAt: serverTimestamp()
+  });
+  attemptedAcceptance.update(doc(bob, "chats", "decline-is-final"), {
+    members: ["alice", "bob"]
+  });
+  await assertFails(attemptedAcceptance.commit());
+});
