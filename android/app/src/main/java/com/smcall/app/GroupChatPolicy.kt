@@ -1,11 +1,11 @@
 package com.smcall.app
 
 /**
- * Client-side validation for group chat creation.
+ * Client-side normalization for group invitation input.
  *
- * Firestore Rules independently enforce the 2–20 member boundary and
- * membership-only message access. Invited UIDs are checked against their
- * public profile documents before a group is created.
+ * Firestore Rules are authoritative: a group starts with its creator only,
+ * invitation documents are private to each invitee, and membership changes
+ * require the invitee's atomic acceptance batch.
  */
 internal object GroupChatPolicy {
     const val MIN_MEMBERS = 2

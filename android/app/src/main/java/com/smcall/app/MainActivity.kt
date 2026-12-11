@@ -24,7 +24,6 @@ import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseAuthException
 import com.google.firebase.auth.FirebaseUser
-import com.google.android.gms.tasks.Tasks
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
@@ -40,6 +39,7 @@ class MainActivity : Activity() {
     private lateinit var statusText: TextView
     private var messageListener: ListenerRegistration? = null
     private var chatListListener: ListenerRegistration? = null
+    private var invitationListener: ListenerRegistration? = null
     private var incomingCallListener: ListenerRegistration? = null
     private val handledIncomingCalls = mutableSetOf<String>()
     private val phoneAuthRequestCode = 4201
@@ -124,6 +124,7 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         incomingCallListener?.remove()
         chatListListener?.remove()
+        invitationListener?.remove()
         messageListener?.remove()
         super.onDestroy()
     }
@@ -342,6 +343,8 @@ class MainActivity : Activity() {
     private fun renderHome(user: FirebaseUser) {
         chatListListener?.remove()
         chatListListener = null
+        invitationListener?.remove()
+        invitationListener = null
         messageListener?.remove()
         val copy = labels()
         val page = baseScreen(); addBrand(page)
@@ -366,6 +369,14 @@ class MainActivity : Activity() {
                 "friendUid" to "Friend's User ID",
                 "startPersonal" to "Start personal chat",
                 "groupHeading" to "Create a group",
+                "incomingInvitations" to "Group invitations",
+                "noInvitations" to "No pending group invitations.",
+                "invitationFrom" to "Invited by",
+                "acceptInvitation" to "Accept",
+                "declineInvitation" to "Decline",
+                "invitationAccepted" to "Invitation accepted.",
+                "invitationDeclined" to "Invitation declined.",
+                "invitationActionFailed" to "Could not update invitation: ",
                 "groupName" to "Group name (up to 80 characters)",
                 "groupMembers" to "Invitee User IDs, separated by commas or new lines",
                 "createGroup" to "Create group chat",
@@ -373,7 +384,7 @@ class MainActivity : Activity() {
                 "groupMemberLimit" to "A group must contain 2–20 members, including you.",
                 "validatingMembers" to "Checking invited User IDs…",
                 "missingMember" to "This User ID was not found: ",
-                "groupCreated" to "Group chat created.",
+                "groupCreated" to "Group created. Invitations sent; members join after accepting.",
                 "groupCreateFailed" to "Could not create group: ",
                 "previousChats" to "Your chats",
                 "noChats" to "You have no chats yet.",
@@ -393,6 +404,14 @@ class MainActivity : Activity() {
                 "friendUid" to "معرّف المستخدم للصديق",
                 "startPersonal" to "بدء محادثة فردية",
                 "groupHeading" to "إنشاء مجموعة",
+                "incomingInvitations" to "دعوات المجموعات",
+                "noInvitations" to "لا توجد دعوات جماعية معلّقة.",
+                "invitationFrom" to "دعوة من",
+                "acceptInvitation" to "قبول",
+                "declineInvitation" to "رفض",
+                "invitationAccepted" to "تم قبول الدعوة.",
+                "invitationDeclined" to "تم رفض الدعوة.",
+                "invitationActionFailed" to "تعذر تحديث الدعوة: ",
                 "groupName" to "اسم المجموعة (حتى 80 حرفًا)",
                 "groupMembers" to "معرّفات المدعوين، مفصولة بفواصل أو أسطر",
                 "createGroup" to "إنشاء محادثة جماعية",
@@ -400,7 +419,7 @@ class MainActivity : Activity() {
                 "groupMemberLimit" to "يجب أن تضم المجموعة من 2 إلى 20 عضوًا بمن فيهم أنت.",
                 "validatingMembers" to "جارٍ التحقق من معرّفات المدعوين…",
                 "missingMember" to "لم يتم العثور على معرّف المستخدم: ",
-                "groupCreated" to "تم إنشاء المحادثة الجماعية.",
+                "groupCreated" to "تم إنشاء المجموعة وإرسال الدعوات؛ ينضم الأعضاء بعد القبول.",
                 "groupCreateFailed" to "تعذر إنشاء المجموعة: ",
                 "previousChats" to "محادثاتك",
                 "noChats" to "لا توجد محادثات بعد.",
@@ -420,6 +439,14 @@ class MainActivity : Activity() {
                 "friendUid" to "मित्र की User ID",
                 "startPersonal" to "निजी चैट शुरू करें",
                 "groupHeading" to "ग्रुप बनाएँ",
+                "incomingInvitations" to "ग्रुप आमंत्रण",
+                "noInvitations" to "कोई लंबित ग्रुप आमंत्रण नहीं है।",
+                "invitationFrom" to "आमंत्रित किया",
+                "acceptInvitation" to "स्वीकार करें",
+                "declineInvitation" to "अस्वीकार करें",
+                "invitationAccepted" to "आमंत्रण स्वीकार किया गया।",
+                "invitationDeclined" to "आमंत्रण अस्वीकार किया गया।",
+                "invitationActionFailed" to "आमंत्रण अपडेट नहीं हो सका: ",
                 "groupName" to "ग्रुप का नाम (अधिकतम 80 अक्षर)",
                 "groupMembers" to "आमंत्रित User ID कोमा या नई लाइन से अलग करें",
                 "createGroup" to "ग्रुप चैट बनाएँ",
@@ -427,7 +454,7 @@ class MainActivity : Activity() {
                 "groupMemberLimit" to "ग्रुप में आपके सहित 2–20 सदस्य होने चाहिए।",
                 "validatingMembers" to "आमंत्रित User ID जाँची जा रही हैं…",
                 "missingMember" to "यह User ID नहीं मिली: ",
-                "groupCreated" to "ग्रुप चैट बन गई।",
+                "groupCreated" to "ग्रुप बन गया। सदस्य स्वीकार करने के बाद जुड़ेंगे।",
                 "groupCreateFailed" to "ग्रुप नहीं बन सका: ",
                 "previousChats" to "आपकी चैट",
                 "noChats" to "अभी कोई चैट नहीं है।",
@@ -447,6 +474,14 @@ class MainActivity : Activity() {
                 "friendUid" to "বন্ধুর User ID লিখুন",
                 "startPersonal" to "ব্যক্তিগত চ্যাট শুরু করুন",
                 "groupHeading" to "নতুন গ্রুপ তৈরি করুন",
+                "incomingInvitations" to "গ্রুপের আমন্ত্রণ",
+                "noInvitations" to "কোনো অপেক্ষমাণ গ্রুপ আমন্ত্রণ নেই।",
+                "invitationFrom" to "আমন্ত্রণকারী",
+                "acceptInvitation" to "গ্রহণ করুন",
+                "declineInvitation" to "প্রত্যাখ্যান করুন",
+                "invitationAccepted" to "গ্রুপের আমন্ত্রণ গ্রহণ করা হয়েছে।",
+                "invitationDeclined" to "গ্রুপের আমন্ত্রণ প্রত্যাখ্যান করা হয়েছে।",
+                "invitationActionFailed" to "আমন্ত্রণ আপডেট করা যায়নি: ",
                 "groupName" to "গ্রুপের নাম (সর্বোচ্চ ৮০ অক্ষর)",
                 "groupMembers" to "বন্ধুদের User ID কমা বা নতুন লাইন দিয়ে আলাদা করুন",
                 "createGroup" to "গ্রুপ চ্যাট তৈরি করুন",
@@ -454,7 +489,7 @@ class MainActivity : Activity() {
                 "groupMemberLimit" to "আপনিসহ গ্রুপে ২–২০ জন সদস্য থাকতে হবে।",
                 "validatingMembers" to "আমন্ত্রিত User ID যাচাই হচ্ছে…",
                 "missingMember" to "এই User ID পাওয়া যায়নি: ",
-                "groupCreated" to "গ্রুপ চ্যাট তৈরি হয়েছে।",
+                "groupCreated" to "গ্রুপ তৈরি হয়েছে। সদস্যরা আমন্ত্রণ গ্রহণ করলে যোগ দেবেন।",
                 "groupCreateFailed" to "গ্রুপ তৈরি হয়নি: ",
                 "previousChats" to "আপনার আগের চ্যাট",
                 "noChats" to "এখনো কোনো চ্যাট নেই।",
@@ -474,6 +509,7 @@ class MainActivity : Activity() {
     private fun openChats(user: FirebaseUser) {
         messageListener?.remove()
         chatListListener?.remove()
+        invitationListener?.remove()
         val page = baseScreen()
         addBrand(page)
         addText(page, groupText("chatsTitle"), 27f, true)
@@ -512,6 +548,46 @@ class MainActivity : Activity() {
         addButton(page, groupText("createGroup")) {
             createGroupChat(user, groupName.text.toString(), invitedIds.text.toString())
         }
+
+        addSpace(page, 18)
+        addSpace(page, 18)
+        addText(page, groupText("incomingInvitations"), 19f, true)
+        val invitationList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        page.addView(invitationList, LinearLayout.LayoutParams(-1, -2))
+        invitationListener?.remove()
+        invitationListener = FirebaseFirestore.getInstance()
+            .collection("groupInvitations")
+            .document(user.uid)
+            .collection("items")
+            .whereEqualTo("status", "pending")
+            .addSnapshotListener(this) { snapshot, error ->
+                if (error != null) {
+                    Toast.makeText(this, groupText("invitationActionFailed") + (error.localizedMessage ?: ""), Toast.LENGTH_LONG).show()
+                    return@addSnapshotListener
+                }
+                invitationList.removeAllViews()
+                if (snapshot == null || snapshot.isEmpty) {
+                    addText(invitationList, groupText("noInvitations"), 14f)
+                    return@addSnapshotListener
+                }
+                snapshot.documents.forEach { invitation ->
+                    val chatId = invitation.getString("chatId") ?: invitation.id
+                    val groupName = invitation.getString("groupName") ?: groupText("groupChat")
+                    val inviterUid = invitation.getString("inviterUid").orEmpty()
+                    addText(
+                        invitationList,
+                        "$groupName — ${groupText("invitationFrom")} ${inviterUid.take(8)}",
+                        14f,
+                        true
+                    )
+                    addButton(invitationList, groupText("acceptInvitation")) {
+                        respondToGroupInvitation(user, chatId, groupName, accept = true)
+                    }
+                    addButton(invitationList, groupText("declineInvitation"), true) {
+                        respondToGroupInvitation(user, chatId, groupName, accept = false)
+                    }
+                }
+            }
 
         addSpace(page, 18)
         addText(page, groupText("previousChats"), 19f, true)
@@ -558,50 +634,91 @@ class MainActivity : Activity() {
             Toast.makeText(this, groupText("groupNameRequired"), Toast.LENGTH_LONG).show()
             return
         }
-        val members = GroupChatPolicy.members(user.uid, rawInvitees)
-        if (!GroupChatPolicy.isValidMemberCount(members.size)) {
+        val invitees = GroupChatPolicy.invitees(rawInvitees, user.uid)
+        if (!GroupChatPolicy.isValidMemberCount(invitees.size + 1)) {
             Toast.makeText(this, groupText("groupMemberLimit"), Toast.LENGTH_LONG).show()
             return
         }
-        val invitees = members.filter { it != user.uid }
-        Toast.makeText(this, groupText("validatingMembers"), Toast.LENGTH_SHORT).show()
+
         val db = FirebaseFirestore.getInstance()
-        val checks = invitees.map { db.collection("users").document(it).get() }
-        Tasks.whenAll(checks).addOnSuccessListener {
-            val missingIndex = checks.indices.firstOrNull { index -> !checks[index].result.exists() }
-            if (missingIndex != null) {
+        val groupRef = db.collection("chats").document()
+        val batch = db.batch()
+        batch.set(groupRef, hashMapOf<String, Any>(
+            "name" to name,
+            "members" to listOf(user.uid),
+            "type" to "group",
+            "createdBy" to user.uid,
+            "invitedUids" to invitees,
+            "createdAt" to FieldValue.serverTimestamp()
+        ))
+
+        invitees.forEach { inviteeUid ->
+            val invitationRef = db.collection("groupInvitations")
+                .document(inviteeUid)
+                .collection("items")
+                .document(groupRef.id)
+            batch.set(invitationRef, hashMapOf<String, Any>(
+                "chatId" to groupRef.id,
+                "groupName" to name,
+                "inviterUid" to user.uid,
+                "inviteeUid" to inviteeUid,
+                "status" to "pending",
+                "createdAt" to FieldValue.serverTimestamp()
+            ))
+        }
+
+        batch.commit()
+            .addOnSuccessListener {
+                Toast.makeText(this, groupText("groupCreated"), Toast.LENGTH_LONG).show()
+                openChatMessages(user, groupRef.id, name, isGroup = true)
+            }
+            .addOnFailureListener { error ->
                 Toast.makeText(
                     this,
-                    groupText("missingMember") + invitees[missingIndex].take(12),
+                    groupText("groupCreateFailed") + (error.localizedMessage ?: ""),
                     Toast.LENGTH_LONG
                 ).show()
-                return@addOnSuccessListener
             }
-            val group = hashMapOf<String, Any>(
-                "name" to name,
-                "members" to members,
-                "type" to "group",
-                "createdAt" to FieldValue.serverTimestamp()
+    }
+
+    private fun respondToGroupInvitation(
+        user: FirebaseUser,
+        chatId: String,
+        groupName: String,
+        accept: Boolean
+    ) {
+        val db = FirebaseFirestore.getInstance()
+        val invitationRef = db.collection("groupInvitations")
+            .document(user.uid)
+            .collection("items")
+            .document(chatId)
+        val batch = db.batch()
+        batch.update(invitationRef, mapOf(
+            "status" to if (accept) "accepted" else "declined",
+            "respondedAt" to FieldValue.serverTimestamp()
+        ))
+        if (accept) {
+            batch.update(
+                db.collection("chats").document(chatId),
+                mapOf("members" to FieldValue.arrayUnion(user.uid))
             )
-            db.collection("chats").add(group)
-                .addOnSuccessListener { reference ->
-                    Toast.makeText(this, groupText("groupCreated"), Toast.LENGTH_SHORT).show()
-                    openChatMessages(user, reference.id, name, isGroup = true)
-                }
-                .addOnFailureListener { error ->
-                    Toast.makeText(
-                        this,
-                        groupText("groupCreateFailed") + (error.localizedMessage ?: ""),
-                        Toast.LENGTH_LONG
-                    ).show()
-                }
-        }.addOnFailureListener { error ->
-            Toast.makeText(
-                this,
-                groupText("groupCreateFailed") + (error.localizedMessage ?: ""),
-                Toast.LENGTH_LONG
-            ).show()
         }
+        batch.commit()
+            .addOnSuccessListener {
+                if (accept) {
+                    Toast.makeText(this, groupText("invitationAccepted"), Toast.LENGTH_SHORT).show()
+                    openChatMessages(user, chatId, groupName, isGroup = true)
+                } else {
+                    Toast.makeText(this, groupText("invitationDeclined"), Toast.LENGTH_SHORT).show()
+                }
+            }
+            .addOnFailureListener { error ->
+                Toast.makeText(
+                    this,
+                    groupText("invitationActionFailed") + (error.localizedMessage ?: ""),
+                    Toast.LENGTH_LONG
+                ).show()
+            }
     }
 
     private fun openPersonalChat(user: FirebaseUser, friendUid: String) {
@@ -641,6 +758,8 @@ class MainActivity : Activity() {
     private fun openChatMessages(user: FirebaseUser, chatId: String, title: String, isGroup: Boolean = false) {
         chatListListener?.remove()
         chatListListener = null
+        invitationListener?.remove()
+        invitationListener = null
         messageListener?.remove()
         renderChatMessages(user, chatId, title, isGroup)
     }
